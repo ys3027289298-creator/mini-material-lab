@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>薄膜干涉 · 光谱采样的厚度自适应策略</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-1: #fcfcfb; --plane: #f9f9f7;
+  --text-primary: #0b0b0b; --text-secondary: #52514e; --muted: #898781;
+  --grid: #e1e0d9; --axis: #c3c2b7; --border: rgba(11,11,11,.10);
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #6250d6; --s5: #e87ba4;
+  --good: #006300;
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --surface-1: #1a1a19; --plane: #0d0d0d;
+  --text-primary: #f0efec; --text-secondary: #c3c2b7; --muted: #898781;
+  --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,.10);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #9085e9; --s5: #d55181;
+  --good: #0ca30c;
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--plane); color:var(--text-primary);
+  font:14px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif; }
+.viz-root { max-width:1080px; margin:0 auto; padding:32px 28px 64px; }
+h1 { font-size:26px; margin:0 0 4px; }
+h2 { font-size:19px; margin:38px 0 6px; }
+.lede { color:var(--text-secondary); max-width:780px; }
+.muted { color:var(--muted); }
+.card { background:var(--surface-1); border:1px solid var(--border);
+  border-radius:12px; padding:20px 20px 14px; margin-top:16px; }
+.card h3 { margin:0 0 2px; font-size:15px; }
+.card p.note { margin:0 0 12px; color:var(--text-secondary); font-size:13px; }
+svg { width:100%; height:auto; display:block; }
+.legend { display:flex; gap:18px; flex-wrap:wrap; margin:8px 2px 0; font-size:13px; }
+.legend .item { display:flex; align-items:center; gap:7px; color:var(--text-secondary); }
+.legend .sw { width:16px; height:3px; border-radius:2px; }
+.legend .dot { width:9px; height:9px; border-radius:50%; }
+.axis text { fill:var(--muted); font-size:11px; }
+.axis line, .axis path { stroke:var(--axis); stroke-width:1; }
+.gridline { stroke:var(--grid); stroke-width:1; }
+.llabel { fill:var(--text-secondary); font-size:12px; }
+.hero { display:flex; gap:14px; flex-wrap:wrap; margin-top:18px; }
+.tile { flex:1 1 180px; background:var(--surface-1); border:1px solid var(--border);
+  border-radius:12px; padding:16px 18px; }
+.tile .v { font-size:30px; font-weight:650; letter-spacing:-.5px; }
+.tile .k { color:var(--text-secondary); font-size:13px; margin-top:2px; }
+.tile .s { color:var(--good); font-size:12px; margin-top:4px; }
+div.tooltip { position:fixed; pointer-events:none; z-index:50; background:var(--surface-1);
+  border:1px solid var(--border); border-radius:9px; padding:9px 11px; min-width:150px;
+  box-shadow:0 6px 22px rgba(0,0,0,.18); opacity:0; transition:opacity .08s; font-size:12.5px; }
+div.tooltip .tt-title { color:var(--muted); margin-bottom:5px; font-size:11.5px; }
+div.tooltip .row { display:flex; align-items:center; gap:7px; margin:2px 0; }
+div.tooltip .key { width:14px; height:3px; border-radius:2px; }
+div.tooltip .val { margin-left:auto; font-weight:650; font-variant-numeric:tabular-nums; }
+.crosshair { stroke:var(--muted); stroke-width:1; stroke-dasharray:3 3; opacity:0; }
+table { border-collapse:collapse; width:100%; font-size:12.5px; margin-top:10px;
+  font-variant-numeric:tabular-nums; }
+th,td { text-align:right; padding:6px 10px; border-bottom:1px solid var(--grid); }
+th:first-child,td:first-child { text-align:left; }
+th { color:var(--muted); font-weight:600; }
+.toggle { font:inherit; font-size:13px; padding:6px 12px; border-radius:8px;
+  border:1px solid var(--border); background:var(--surface-1); color:var(--text-secondary);
+  cursor:pointer; }
+.swatchbar { display:flex; height:34px; border-radius:8px; overflow:hidden; margin-top:10px;
+  border:1px solid var(--border); }
+details { margin-top:10px; } summary { cursor:pointer; color:var(--text-secondary); font-size:13px; }
+.formula { background:var(--surface-1); border:1px solid var(--border); border-radius:10px;
+  padding:14px 18px; margin-top:12px; font-size:13.5px; overflow-x:auto; }
+.formula code { font-family:ui-monospace,Menlo,Consolas,monospace; }
+.pill { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px;
+  background:var(--grid); color:var(--text-secondary); }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <div style="display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap">
+    <div>
+      <h1>薄膜干涉：光谱采样该多密？随厚度自适应能省多少</h1>
+      <p class="lede">肥皂泡 / 油膜的颜色来自不同波长的相位叠加。把光谱积分的采样数 N 当作成本，
+      这里用 Airy 双光束反射率 + 高斯 RGB 传感器做数值实验，给出 <b>误差–采样数–厚度</b> 的定量关系。</p>
+    </div>
+    <button class="toggle" id="themeBtn">切换暗色</button>
+  </div>
+
+  <div class="hero" id="hero"></div>
+
+  <h2>1. 误差随采样数：一条清晰的「混叠悬崖」</h2>
+  <p class="lede">N 低于 Nyquist 阈值时，快速振荡的余弦被错误地积分，RGB 误差高达 0.3–0.7（颜色完全错）；
+  一旦 N 跨过 <code>2×条纹数</code>，误差在几个采样内暴跌 3–4 个数量级。膜越厚，悬崖位置越靠右。</p>
+  <div class="card">
+    <h3>相对 RGB 误差 vs 光谱采样数 N（对数纵轴，均匀波数采样 + 中点积分）</h3>
+    <p class="note">悬停查看各厚度在该 N 下的精确误差。每条线标注的 Nyquist N = 2M。</p>
+    <div id="convChart"></div>
+    <div class="legend" id="convLegend"></div>
+    <details><summary>查看数据表</summary><div id="convTable"></div></details>
+  </div>
+
+  <h2>2. 所需采样数对厚度（OPD）严格线性</h2>
+  <p class="lede">达到给定误差所需的最小 N 随 OPD = 2nd 线性增长，外加一个与厚度无关的常数基底
+  （约 8–10 个采样，用于刻画传感器光谱形状，即使膜厚趋零也省不掉）。这正是「采样数应随厚度变」的根据。</p>
+  <div class="card">
+    <h3>最小采样数 N vs 光程差 OPD（nm）</h3>
+    <p class="note">三条线对应三个误差门限；灰色虚线是理论 Nyquist N = 2·OPD·(1/λ₁−1/λ₂)。</p>
+    <div id="reqChart"></div>
+    <div class="legend" id="reqLegend"></div>
+    <details><summary>查看数据表</summary><div id="reqTable"></div></details>
+  </div>
+
+  <h2>3. 自适应 vs 固定预算：到底省多少</h2>
+  <p class="lede">固定方案必须按<b>最厚</b>处取 N；自适应让每个像素按自身 OPD 取 N。
+  下面在三种厚度分布上比较平均采样数（GPU 友好的 2 的幂分桶也一并给出）。</p>
+  <div class="card">
+    <h3>平均采样数：固定最坏情况 vs 自适应（误差门限 0.1%）</h3>
+    <p class="note">悬停查看具体平均 N 与节省百分比。</p>
+    <div id="savChart"></div>
+    <div class="legend" id="savLegend"></div>
+    <details><summary>查看数据表</summary><div id="savTable"></div></details>
+  </div>
+
+  <div class="card" style="border-left:3px solid var(--s4)">
+    <h3>落地前提与建模假设（避免过度承诺）</h3>
+    <p class="note" style="line-height:1.7">
+    ① <b>节省是「平均」且依赖空间相干。</b>GPU/SIMT 是 lockstep 执行，同一 warp 内逐像素不同 N 并不会直接变快——
+    按厚度把像素分块（tiling / quad / 材质或物体级统一 N）才能兑现上面的平均采样数；无相干的逐像素随机厚度，实际收益趋近按最坏值固定。<br>
+    ② <b>悬崖为何陡峭。</b>波数空间里干涉项是单频余弦，N 跨过 Nyquist(2M) 后混叠误差按中点积分的谱精度指数级衰减，
+    所以图 1 是「台阶式」而非平滑下降——这也是为何闭式规则要给 slope 留安全垫，避免在 pow2 边界恰好跌到悬崖下。<br>
+    ③ <b>传感器模型。</b>此处用高斯 RGB 传感器做自包含验证；<b>N∝厚度、Nyquist=2M、波数采样优于波长</b>这三条规律与换色函数无关，
+    但换用真实 CIE CMF / 生产用 SPD 时，base、slope 两个常数需按同样流程重新标定一次。<br>
+    ④ <b>斜入射与色散。</b>斜入射令 OPD 中的 d→d·cosθ<sub>t</sub>；若 n 随波长色散，对各波长用自身的 n(λ) 即可，采样律不变。
+    </p>
+  </div>
+
+  <h2>4. 真实颜色随厚度的循环（程序化结果，非贴图）</h2>
+  <p class="lede">下方色带由同一光谱积分器逐 OPD 算出。注意厚段颜色趋于灰白——不是 bug：
+  传感器有带宽，振荡项被高斯窗平均掉（OPD≈4000nm 时彩色调制只剩 ~1.5%），这给了一个「极厚膜直接退出采样」的优化口。</p>
+  <div class="card">
+    <h3>薄膜颜色 vs OPD（肥皂膜 n=1.333）</h3>
+    <p class="note">线性 RGB 经 sRGB gamma 显示，并加 ×9 显示增益使低反射率（≈4%）下的色相循环可辨；增益仅用于本可视化，误差分析在线性值上进行。</p>
+    <div class="swatchbar" id="swatchBar"></div>
+    <div style="display:flex; justify-content:space-between" class="muted">
+      <span>OPD 0 nm（d≈0）</span><span>2000</span><span>4000 nm（d≈1500nm）</span></div>
+  </div>
+
+  <div class="formula" id="formulaBox"></div>
+</div>
+<div class="tooltip" id="tt"></div>
+
+<script>
+const DATA = /*__DATA__*/;
+const css = n => getComputedStyle(document.querySelector('.viz-root')).getPropertyValue(n).trim();
+const SERIES = ['--s1','--s2','--s3','--s4','--s5','--s6'];
+const tt = document.getElementById('tt');
+const NS = 'http://www.w3.org/2000/svg';
+function el(t,a={}){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return e;}
+function txt(s){return document.createTextNode(s);}
+
+// ---- generic line chart with crosshair + one tooltip for all series -------
+function lineChart(mountId, xArr, series, opts){
+  const mount=document.getElementById(mountId);
+  const W=980,H=420,ML=64,MR=24,MT=18,MB=46;
+  const iw=W-ML-MR, ih=H-MT-MB;
+  const xmin=Math.min(...xArr), xmax=Math.max(...xArr);
+  let ymin=Infinity,ymax=-Infinity;
+  series.forEach(s=>s.y.forEach(v=>{if(v==null)return;
+    ymin=Math.min(ymin,v);ymax=Math.max(ymax,v);}));
+  if(opts.logY){ ymin=Math.max(ymin,1e-8); }
+  const X=v=>ML+(v-xmin)/(xmax-xmin)*iw;
+  const Y=v=>opts.logY
+    ? MT+ih-(Math.log10(v)-Math.log10(ymin))/(Math.log10(ymax)-Math.log10(ymin))*ih
+    : MT+ih-(v-ymin)/(ymax-ymin)*ih;
+  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,role:'img'});
+  // grid + y ticks
+  const yticks=opts.logY ? logTicks(ymin,ymax) : linTicks(ymin,ymax);
+  yticks.forEach(t=>{
+    const y=Y(t);
+    svg.appendChild(el('line',{x1:ML,x2:W-MR,y1:y,y2:y,class:'gridline'}));
+    const lab=el('text',{x:ML-8,y:y+4,'text-anchor':'end',class:'axis'});
+    lab.textContent=opts.fmtY?opts.fmtY(t):t; svg.appendChild(lab);
+  });
+  const xticks=linTicks(xmin,xmax,6);
+  xticks.forEach(t=>{const x=X(t);
+    const lab=el('text',{x,y:H-MB+20,'text-anchor':'middle',class:'axis'});
+    lab.textContent=opts.fmtX?opts.fmtX(t):(Number.isInteger(t)?String(t):t.toFixed(1)); svg.appendChild(lab);});
+  // axis titles
+  const xl=el('text',{x:ML+iw/2,y:H-6,'text-anchor':'middle',class:'llabel'});
+  xl.textContent=opts.xTitle; svg.appendChild(xl);
+  // lines
+  series.forEach((s,si)=>{
+    const col=css(SERIES[si%SERIES.length]); s.color=col;
+    let d='';
+    xArr.forEach((x,i)=>{const v=s.y[i]; if(v==null)return;
+      d+=(d?'L':'M')+X(x).toFixed(1)+' '+Y(v).toFixed(1)+' ';});
+    svg.appendChild(el('path',{d,fill:'none',stroke:col,'stroke-width':2,
+      'stroke-linejoin':'round','stroke-linecap':'round'}));
+  });
+  // crosshair + hit layer
+  const cross=el('line',{class:'crosshair',y1:MT,y2:MT+ih});
+  svg.appendChild(cross);
+  const hit=el('rect',{x:ML,y:MT,width:iw,height:ih,fill:'transparent'});
+  svg.appendChild(hit);
+  mount.appendChild(svg);
+  // legend
+  const lg=document.getElementById(opts.legendId);
+  series.forEach((s,si)=>{
+    const it=document.createElement('div');it.className='item';
+    const sp=document.createElement('span');sp.className='sw';
+    sp.style.background=css(SERIES[si%SERIES.length]);
+    const nm=document.createElement('span');nm.textContent=s.name;
+    it.append(sp,nm);lg.appendChild(it);
+  });
+  function onMove(ev){
+    const r=svg.getBoundingClientRect();
+    const px=(ev.clientX-r.left)/r.width*W;
+    if(px<ML||px>W-MR){hide();return;}
+    const xv=xmin+(px-ML)/iw*(xmax-xmin);
+    let idx=0,best=Infinity;
+    xArr.forEach((x,i)=>{const dd=Math.abs(x-xv);if(dd<best){best=dd;idx=i;}});
+    const cx=X(xArr[idx]); cross.setAttribute('x1',cx);cross.setAttribute('x2',cx);
+    cross.style.opacity=1;
+    tt.innerHTML='';
+    const title=document.createElement('div');title.className='tt-title';
+    title.textContent=opts.xTitle+' = '+(opts.fmtX?opts.fmtX(xArr[idx]):xArr[idx]);
+    tt.appendChild(title);
+    series.forEach(s=>{const v=s.y[idx];if(v==null)return;
+      const row=document.createElement('div');row.className='row';
+      const key=document.createElement('span');key.className='key';key.style.background=s.color;
+      const nm=document.createElement('span');nm.textContent=s.name;
+      const val=document.createElement('span');val.className='val';
+      val.textContent=opts.fmtVal?opts.fmtVal(v):v;
+      row.append(key,nm,val);tt.appendChild(row);});
+    tt.style.opacity=1;
+    let tx=ev.clientX+14, ty=ev.clientY+14;
+    const tw=tt.offsetWidth,th=tt.offsetHeight;
+    if(tx+tw>innerWidth-8)tx=ev.clientX-tw-14;
+    if(ty+th>innerHeight-8)ty=ev.clientY-th-14;
+    tt.style.left=tx+'px';tt.style.top=ty+'px';
+  }
+  function hide(){cross.style.opacity=0;tt.style.opacity=0;}
+  hit.addEventListener('pointermove',onMove);
+  hit.addEventListener('pointerleave',hide);
+}
+function linTicks(a,b,n=5){const out=[];const st=(b-a)/n;
+  for(let i=0;i<=n;i++)out.push(a+st*i);return out;}
+function logTicks(lo,hi){const out=[];const a=Math.floor(Math.log10(lo)),b=Math.ceil(Math.log10(hi));
+  for(let p=a;p<=b;p++)out.push(Math.pow(10,p));return out;}
+
+// ---- bar chart (per-mark hover) ----
+function barChart(mountId, labels, groups, opts){
+  const mount=document.getElementById(mountId);
+  const W=980,H=380,ML=60,MR=20,MT=18,MB=70;
+  const iw=W-ML-MR,ih=H-MT-MB;
+  let ymax=0;groups.forEach(g=>g.vals.forEach(v=>ymax=Math.max(ymax,v)));
+  ymax*=1.08;
+  const Y=v=>MT+ih-v/ymax*ih;
+  const svg=el('svg',{viewBox:`0 0 ${W} ${H}`,role:'img'});
+  linTicks(0,ymax,5).forEach(t=>{const y=Y(t);
+    svg.appendChild(el('line',{x1:ML,x2:W-MR,y1:y,y2:y,class:'gridline'}));
+    const lab=el('text',{x:ML-8,y:y+4,'text-anchor':'end',class:'axis'});
+    lab.textContent=Math.round(t);svg.appendChild(lab);});
+  const gw=iw/labels.length, bw=gw/(groups.length+1);
+  labels.forEach((lab,li)=>{
+    const gx=ML+li*gw+gw/2;
+    groups.forEach((g,gi)=>{
+      const v=g.vals[li], h=MT+ih-Y(v);
+      const x=gx+(gi-(groups.length-1)/2)*bw;
+      const col=css(SERIES[gi%SERIES.length]); g.color=col;
+      const rct=el('rect',{x:x+bw*0.12,width:bw*0.76,y:Y(v),height:Math.max(h,0),
+        rx:4,fill:col});
+      const hit=el('rect',{x:gx-gw/2,width:gw,y:MT,height:ih,fill:'transparent'});
+      hit.addEventListener('pointermove',ev=>showBar(ev,lab,g.name,v,opts));
+      hit.addEventListener('pointerleave',()=>tt.style.opacity=0);
+      svg.appendChild(rct);svg.appendChild(hit);
+    });
+    const t=el('text',{x:gx,y:H-MB+18,'text-anchor':'middle',class:'axis'});
+    t.textContent=lab; svg.appendChild(t);
+  });
+  const yl=el('text',{x:18,y:MT+ih/2,'text-anchor':'middle',class:'llabel',
+    transform:`rotate(-90 18 ${MT+ih/2})`}); yl.textContent='平均采样数 N';svg.appendChild(yl);
+  mount.appendChild(svg);
+  const lg=document.getElementById(opts.legendId);
+  groups.forEach((g,gi)=>{const it=document.createElement('div');it.className='item';
+    const sp=document.createElement('span');sp.className='sw';sp.style.background=css(SERIES[gi%SERIES.length]);
+    const nm=document.createElement('span');nm.textContent=g.name;it.append(sp,nm);lg.appendChild(it);});
+}
+function showBar(ev,label,name,v,opts){
+  tt.innerHTML='';
+  const t=document.createElement('div');t.className='tt-title';t.textContent=label;tt.appendChild(t);
+  const row=document.createElement('div');row.className='row';
+  const key=document.createElement('span');key.className='key';
+  const nm=document.createElement('span');nm.textContent=name;
+  const val=document.createElement('span');val.className='val';val.textContent=v;
+  row.append(key,nm,val);tt.appendChild(row);
+  tt.style.opacity=1;
+  let tx=ev.clientX+14,ty=ev.clientY+14;
+  if(tx+tt.offsetWidth>innerWidth-8)tx=ev.clientX-tt.offsetWidth-14;
+  tt.style.left=tx+'px';tt.style.top=ty+'px';
+}
+function table(mountId, head, rows){
+  const m=document.getElementById(mountId);
+  const t=document.createElement('table');
+  const hr=document.createElement('tr');
+  head.forEach(h=>{const th=document.createElement('th');th.textContent=h;hr.appendChild(th);});
+  t.appendChild(hr);
+  rows.forEach(r=>{const tr=document.createElement('tr');
+    r.forEach(c=>{const td=document.createElement('td');td.textContent=c;tr.appendChild(td);});
+    t.appendChild(tr);});
+  m.appendChild(t);
+}
+
+// ===== render =====
+// 1 convergence
+const c=DATA.convergence;
+lineChart('convChart',c.ns,c.curves.map(s=>({
+  name:`OPD ${s.opd}nm · M=${s.fringes}`, y:s.err})),
+  {logY:true,legendId:'convLegend',xTitle:'光谱采样数 N',
+   fmtX:v=>Math.round(v), fmtY:v=>v.toExponential(0), fmtVal:v=>v.toExponential(2)});
+table('convTable',['N',...c.curves.map(s=>'OPD '+s.opd)],
+  c.ns.map((n,i)=>[n,...c.curves.map(s=>s.err[i].toExponential(1))]));
+
+// 2 required N
+const q=DATA.required;
+const rseries=[
+  {name:'门限 1% 误差', y:q.tolerances['1e-02']},
+  {name:'门限 0.1% 误差', y:q.tolerances['1e-03']},
+  {name:'门限 0.01% 误差', y:q.tolerances['1e-04']},
+  {name:'Nyquist 理论线 2M', y:q.nyquist},
+];
+lineChart('reqChart',q.opd,rseries,
+  {legendId:'reqLegend',xTitle:'光程差 OPD (nm)',fmtX:v=>Math.round(v),
+   fmtVal:v=>Math.round(v)});
+table('reqTable',['OPD(nm)','条纹数 M','Nyquist N','N@1%','N@0.1%','N@0.01%'],
+  q.opd.map((o,i)=>[Math.round(o),q.fringes[i].toFixed(2),q.nyquist[i].toFixed(1),
+    q.tolerances['1e-02'][i],q.tolerances['1e-03'][i],q.tolerances['1e-04'][i]]));
+
+// 3 savings bars
+const sv=DATA.savings;
+barChart('savChart',sv.summary.map(s=>s.distribution),[
+  {name:'固定（按最厚）',vals:sv.summary.map(()=>sv.fixed_n)},
+  {name:'自适应（精确 N，理论下界）',vals:sv.summary.map(s=>s.mean_adaptive_n)},
+  {name:'自适应（经验值 pow2 分桶）',vals:sv.summary.map(s=>s.mean_pow2_n)},
+  {name:'闭式规则 next_pow2（C 实现实际值）',vals:sv.summary.map(s=>s.cf_mean_n)},
+],{legendId:'savLegend'});
+table('savTable',['厚度分布','固定 N','精确均值','精确节省','pow2均值','pow2节省','闭式规则均值','闭式规则节省'],
+  sv.summary.map(s=>[s.distribution,s.fixed_n,s.mean_adaptive_n,s.pct_saved_exact+'%',
+    s.mean_pow2_n,s.pct_saved_pow2+'%',s.cf_mean_n,s.pct_saved_closedform+'%']));
+
+// hero tiles
+const ex=sv.summary.find(s=>s.distribution==='exponential (mostly thin)');
+const un=sv.summary.find(s=>s.distribution==='uniform');
+const hero=[
+  {v:ex.pct_saved_pow2+'%',k:'薄膜偏薄分布下平均省采样（GPU pow2 分桶）',s:'固定 '+sv.fixed_n+' → 平均 '+ex.mean_pow2_n},
+  {v:un.pct_saved_pow2+'%',k:'厚度均匀分布下平均省采样（pow2 分桶）',s:'最保守的情形'},
+  {v:'≈2M',k:'Nyquist 采样阈值',s:'M = OPD·(1/λ₁−1/λ₂) 为带内条纹数'},
+  {v:'~1.5%',k:'OPD≈4000nm 时残余彩色调制',s:'极厚膜可直接退出逐波长采样'},
+];
+document.getElementById('hero').innerHTML=hero.map(h=>
+  `<div class="tile"><div class="v">${h.v}</div><div class="k">${h.k}</div><div class="s">${h.s}</div></div>`).join('');
+
+// swatches — linear RGB -> sRGB gamma + a display-only gain (soap-film
+// reflectance is only ~4%; the gain makes the hue cycle legible, it does NOT
+// touch the error analysis, which is computed on linear values).
+const srgb = c => c <= 0.0031308 ? 12.92*c : 1.055*Math.pow(c,1/2.4)-0.055;
+const DISP_GAIN = 9.0;
+const sw=DATA.swatches;
+const bar=document.getElementById('swatchBar');
+sw.rgb.forEach(rgb=>{const seg=document.createElement('div');seg.style.flex='1 1 0';
+  const s=rgb.map(x=>Math.round(255*Math.min(1,srgb(Math.min(1,x*DISP_GAIN)))));
+  seg.style.background=`rgb(${s.join(',')})`;bar.appendChild(seg);});
+
+// formula box
+document.getElementById('formulaBox').innerHTML =
+`<b>落地公式（已在 0–12000nm OPD 全范围验证守住门限）</b><br><br>
+<code>OPD = 2·n·d</code>　（n 折射率，d 膜厚，单位 nm；倾斜入射时 d→d·cosθ<sub>t</sub>）<br>
+<code>M&nbsp;&nbsp; = OPD · (1/λ₁ − 1/λ₂)</code>　带内条纹数（本实验 λ₁=360, λ₂=830nm）<br>
+<code>N&nbsp;&nbsp; = next_pow2( base + slope·OPD )</code><br><br>
+门限 0.1%（推荐渲染档）：<code>base=10, slope=0.0026</code> → 仅用到 <span class="pill">16 / 32 / 64</span> 三档<br>
+门限 1%（更省）：<code>base=8,&nbsp; slope=0.0026</code><br>
+门限 0.01%（离线/参考）：<code>base=20, slope=0.0033</code>（slope=Nyquist 满斜率 0.00315 加安全垫）<br><br>
+<span class="muted">关键实现点：① 在<b>波数 1/λ</b> 空间均匀采样（相位在此线性），比均匀波长准 3–7 倍；
+② 用中点矩形积分，节点不碰带边缘；③ OPD 很大、彩色被传感器带宽平均掉后，直接返回平均反射率，停止逐波长循环。</span>`;
+
+document.getElementById('themeBtn').addEventListener('click',()=>{
+  const root=document.documentElement;
+  const dark=root.dataset.theme==='dark';
+  root.dataset.theme=dark?'light':'dark';
+  document.getElementById('themeBtn').textContent=dark?'切换暗色':'切换浅色';
+});
+</script>
+</body>
+</html>
